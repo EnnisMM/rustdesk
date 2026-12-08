@@ -33,6 +33,10 @@ env:
   SCITER_ARMV7_CMAKE_VERSION: "3.29.7"
   SCITER_NASM_DEBVERSION: "2.15.05-1"
   LLVM_VERSION: "15.0.6"
+  ANDROID_SIGNING_KEY: "${{ secrets.ANDROID_SIGNING_KEY }}"
+  MACOS_P12_BASE64: "${{ secrets.MACOS_P12_BASE64 }}"
+  RENDEZVOUS_SERVER: "${{ secrets.RENDEZVOUS_SERVER }}"
+  RS_PUB_KEY: "${{ secrets.RS_PUB_KEY }}"
   # The builds below hold pub packages to flutter/pubspec.lock (`flutter pub get --enforce-lockfile`),
   # the 3.44 ones through .github/patches/flutter_3.44_pubspec.lock.diff. A Flutter release whose SDK
   # pins other package versions fails that check until the lock or the diff is regenerated with it.
@@ -235,11 +239,19 @@ jobs:
           RENDEZVOUS_SERVER: ${{ secrets.RENDEZVOUS_SERVER }}
           RS_PUB_KEY: ${{ secrets.RS_PUB_KEY }}
         run: |
-          (Get-Content libs/hbb_common/src/config.rs) `
-            -replace 'pub const DEFAULT_RENDEZVOUS_SERVER: &str = "[^"]*";', "pub const DEFAULT_RENDEZVOUS_SERVER: &str = `"$env:RENDEZVOUS_SERVER`";" `
-            -replace 'pub const DEFAULT_RS_PUB_KEY: &str = "[^"]*";', "pub const DEFAULT_RS_PUB_KEY: &str = `"$env:RS_PUB_KEY`";" |
-            Set-Content libs/hbb_common/src/config.rs
-          Select-String -Path libs/hbb_common/src/config.rs -Pattern "DEFAULT_RENDEZVOUS_SERVER|DEFAULT_RS_PUB_KEY"
+          python -c '
+          import os, re
+          path = "libs/hbb_common/src/config.rs"
+          text = open(path, encoding="utf-8").read()
+          srv = os.environ["RENDEZVOUS_SERVER"]
+          key = os.environ["RS_PUB_KEY"]
+          text = re.sub(r"pub const RENDEZVOUS_SERVERS:\s*&\[&str\]\s*=\s*&\[[\s\S]*?\];", f"pub const RENDEZVOUS_SERVERS: &[&str] = &[\"{srv}\"];", text)
+          text = re.sub(r"pub const RS_PUB_KEY:\s*&str\s*=\s*\"[^\"]*\";", f"pub const RS_PUB_KEY: &str = \"{key}\";", text)
+          open(path, "w", encoding="utf-8").write(text)
+          for line in text.splitlines():
+              if "RENDEZVOUS_SERVERS" in line or "RS_PUB_KEY" in line:
+                  print(line)
+          '
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -1620,9 +1632,19 @@ jobs:
           RENDEZVOUS_SERVER: ${{ secrets.RENDEZVOUS_SERVER }}
           RS_PUB_KEY: ${{ secrets.RS_PUB_KEY }}
         run: |
-          sed -i "s|pub const DEFAULT_RENDEZVOUS_SERVER: &str = \"[^\"]*\";|pub const DEFAULT_RENDEZVOUS_SERVER: \&str = \"$RENDEZVOUS_SERVER\";|g" libs/hbb_common/src/config.rs
-          sed -i "s|pub const DEFAULT_RS_PUB_KEY: &str = \"[^\"]*\";|pub const DEFAULT_RS_PUB_KEY: \&str = \"$RS_PUB_KEY\";|g" libs/hbb_common/src/config.rs
-          grep -n "DEFAULT_RENDEZVOUS_SERVER\|DEFAULT_RS_PUB_KEY" libs/hbb_common/src/config.rs
+          python3 -c '
+          import os, re
+          path = "libs/hbb_common/src/config.rs"
+          text = open(path, encoding="utf-8").read()
+          srv = os.environ["RENDEZVOUS_SERVER"]
+          key = os.environ["RS_PUB_KEY"]
+          text = re.sub(r"pub const RENDEZVOUS_SERVERS:\s*&\[&str\]\s*=\s*&\[[\s\S]*?\];", f"pub const RENDEZVOUS_SERVERS: &[&str] = &[\"{srv}\"];", text)
+          text = re.sub(r"pub const RS_PUB_KEY:\s*&str\s*=\s*\"[^\"]*\";", f"pub const RS_PUB_KEY: &str = \"{key}\";", text)
+          open(path, "w", encoding="utf-8").write(text)
+          for line in text.splitlines():
+              if "RENDEZVOUS_SERVERS" in line or "RS_PUB_KEY" in line:
+                  print(line)
+          '
 
       - name: Check JNI natives are in ffi.FFI
         # Custom clients rename com.carriez.flutter_hbb; only ffi.FFI keeps its name.
